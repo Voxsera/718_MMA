@@ -43,6 +43,7 @@
       <a data-v="classes" title="Classes"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Classes</span></a>
       <a data-v="videos" title="Videos"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="16" rx="2"/><path d="m22 8-6 4 6 4V8Z"/></svg><span>Videos</span></a>
       <a data-v="diet" title="Diet Posts"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v7a2 2 0 0 0 2 2 2 2 0 0 0 2-2V3M6 12v9M18 3c-2 0-3 2-3 5s1 4 3 4v9"/></svg><span>Diet Posts</span></a>
+      <a data-v="memberapp" title="Member App"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/><path d="M9 8c0-1.7 1.3-3 3-3s3 1.3 3 3v2"/><path d="M12 9v4"/></svg><span>Member App</span></a>
       <a data-v="memberships" title="Plans"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg><span>Plans</span></a>
       <a href="/" class="rail-top nav-secondary" title="Back to site"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg><span>Back To Site</span></a>
       <a id="logout" class="nav-danger" title="Logout"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>Logout</span></a>
@@ -173,6 +174,36 @@
           <div class="form-msg" id="diet-out"></div>
         </div>
         <div id="diet-table"></div>
+      </section>
+      <section class="view" id="v-memberapp">
+        <p class="hint" style="margin-bottom:14px">The member app at <b style="color:#fff">718mma.in/app</b>: fingerprint check-ins, points, rewards and the AI meal scan. Everything here is keyed by Member ID (718MMA…), so members without the app still earn points from the scanner.</p>
+        <div class="cards" id="ma-cards"></div>
+        <div class="seg">Fingerprint scanner</div>
+        <div id="ma-devices"></div>
+        <div class="seg">Check-ins</div>
+        <div class="reports-toolbar">
+          <input id="ma-date" type="date" class="mini" style="padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--ink);color:#fff" />
+          <button class="tb-btn primary" id="ma-manual">＋ Manual check-in</button>
+        </div>
+        <div id="ma-attendance"></div>
+        <div class="seg">Unmatched fingerprints</div>
+        <p class="hint" style="margin:-6px 0 12px">Scanner users we couldn't match to an active member (wrong User ID on the scanner, or membership expired). Link them and their missed check-ins are counted.</p>
+        <div id="ma-unmatched"></div>
+        <div class="seg">Points</div>
+        <div class="reports-toolbar">
+          <button class="tb-btn primary" id="ma-award">＋ Give points</button>
+          <button class="tb-btn" id="ma-history">Member points history</button>
+          <button class="tb-btn" id="ma-rules">⚙ Points rules</button>
+          <select id="ma-period" class="mini"><option value="month">This month</option><option value="all">All time</option></select>
+        </div>
+        <div id="ma-board"></div>
+        <div class="seg">Rewards</div>
+        <div class="reports-toolbar"><button class="tb-btn primary" id="ma-add-reward">＋ Add reward</button></div>
+        <div id="ma-rewards"></div>
+        <div class="seg">Reward requests</div>
+        <div id="ma-redemptions"></div>
+        <div class="seg">TV leaderboard screen</div>
+        <div id="ma-tv"></div>
       </section>
       <section class="view" id="v-memberships"><p class="hint" style="margin-bottom:14px">Edit plan prices — updates apply to the public site immediately.</p><div id="memberships-table"></div></section>
     </main>

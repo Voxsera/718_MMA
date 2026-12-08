@@ -13,8 +13,8 @@
   let TERMINAL = false; // Worldline machine configured?
   // Restricted roles: the `order` array is both the visible set and the sidebar order.
   const ROLE_VIEWS = {
-    reception: { label: 'RECEPTIONIST', order: ['collections', 'members', 'trials'], land: 'collections' },
-    coach: { label: 'COACH', order: ['dash', 'members', 'trials', 'classes', 'videos', 'diet'], land: 'dash' },
+    reception: { label: 'RECEPTIONIST', order: ['collections', 'members', 'memberapp', 'trials'], land: 'collections' },
+    coach: { label: 'COACH', order: ['dash', 'members', 'memberapp', 'trials', 'classes', 'videos', 'diet'], land: 'dash' },
   };
   function applyRole() {
     const cfg = ROLE_VIEWS[ROLE]; // undefined for owner (sees everything)
@@ -97,7 +97,7 @@
     $('#v-' + v).classList.add('active');
     $('#title').textContent = a.textContent.replace(/[^\w\s]/g, '').trim();
     closeMenu(); // collapse drawer on mobile after picking a section
-    ({ dash: loadDash, events: loadEvents, certs: loadCerts, trials: loadTrials, collabs: loadCollabs, payments: loadPayments, members: loadMembers, collections: loadCollections, reports: loadReports, closure: loadClosure, classes: loadClasses, videos: loadVideos, diet: loadDiet, memberships: loadPlans }[v])();
+    ({ dash: loadDash, events: loadEvents, certs: loadCerts, trials: loadTrials, collabs: loadCollabs, payments: loadPayments, members: loadMembers, collections: loadCollections, reports: loadReports, closure: loadClosure, classes: loadClasses, videos: loadVideos, diet: loadDiet, memberships: loadPlans, memberapp: loadMemberApp }[v])();
   }));
 
   const tbl = (cols, rows) => `<table><thead><tr>${cols.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
@@ -463,6 +463,7 @@
         manage += `<button class="mini" onclick="ADMIN.showDetails(${m.id})">Details</button> `;
         if (pend > 0) manage += `<button class="mini" style="border-color:var(--red);color:var(--red)" onclick="ADMIN.clearPending(${m.id})">Pending ${inr(pend)}</button> `;
         manage += `<button class="mini" onclick="ADMIN.renewMember(${m.id})">Renew</button>`;
+        manage += ` <button class="mini" onclick="ADMIN.appAccess(${m.id})">App</button>`;
         if (ROLE === 'owner') manage += ` <button class="mini" onclick="ADMIN.editMember(${m.id})">Edit</button>`;
         if (ROLE === 'owner') manage += ` <button class="mini" onclick="ADMIN.delMember(${m.id}, '${(m.email || '').replace(/'/g, '')}')">Delete</button>`;
       }
@@ -1028,7 +1029,182 @@
     else { out.className = 'form-msg err'; out.textContent = '⚠️ ' + (j.error || 'Upload failed.'); }
   }
 
-  window.ADMIN = { setEventStatus, editEvent, delEvent, editCert, delCert, setTrial, delTrial, setCollab, delCollab, editPlan, renewMember, editMember, showDetails, delMember, delPayment, clearPending, importMembers, delExpense, saveClosure, clearClosure, delClass, delVideo, delDiet, uploadDiet, uploadVideoFile };
+  // ---- Member app: scanner, check-ins, points, rewards, AI, TV ----
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dtime = (s) => { if (!s) return '-'; const d = new Date(s); return isNaN(d) ? '-' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  let _rewards = [];
+  const CAT_LABEL = { coach_award: 'Coach award', belt_promotion: 'Belt / grading', event: 'Event / fight', referral: 'Referral', renewal_on_time: 'Renewed on time', bonus: 'Bonus', adjustment: 'Correction (+/−)' };
+  async function loadMemberApp() {
+    const dateEl = $('#ma-date');
+    if (!dateEl.value) dateEl.value = today();
+    const [devices, att, unmatched, ai, reds] = await Promise.all([
+      api.get('/api/admin/devices'), api.get('/api/admin/attendance?date=' + dateEl.value), api.get('/api/admin/attendance/unmatched'),
+      api.get('/api/admin/ai/usage'), api.get('/api/admin/redemptions'),
+    ]);
+    const pendingReds = (reds || []).filter((r) => r.status === 'pending');
+    const online = (devices || []).some((d) => d.approved && d.last_seen && Date.now() - new Date(d.last_seen).getTime() < 5 * 60000);
+    const card = (label, value, color) => `<div class="stat-card"><b style="${color ? 'color:' + color : ''}">${value}</b><span>${label}</span></div>`;
+    $('#ma-cards').innerHTML =
+      card('Checked in ' + (dateEl.value === today() ? 'today' : dateEl.value), (att && att.rows ? att.rows.length : 0)) +
+      card('Scanner', (devices || []).length ? (online ? 'Online' : 'Offline') : 'None', online ? '#3ecf8e' : 'var(--red)') +
+      card('Reward requests', pendingReds.length, pendingReds.length ? 'var(--red)' : '') +
+      card(`AI this month (of ₹${ai ? ai.month_budget_inr : 500})`, ai ? (ai.configured ? '₹' + ai.month_spent_inr : 'No key') : '-', ai && !ai.configured ? 'var(--red)' : '');
+
+    // Scanner
+    const host = location.host;
+    const setup = `<div class="form" style="padding:18px 20px;margin-bottom:14px;line-height:1.8;font-size:14px">
+      <b style="color:#fff">Scanner setup (one time):</b> on the device open <b style="color:#fff">Comm → Cloud Server / ADMS</b>, set
+      Server address <b style="color:#fff">${esc(host)}</b>, Port <b style="color:#fff">443</b>, HTTPS / SSL <b style="color:#fff">on</b>.
+      Enrol each member's finger with <b style="color:#fff">User ID = the number in their Member ID</b> (718MMA<b style="color:var(--red)">123</b> → <b style="color:var(--red)">123</b>).
+      The first scanner that connects is approved automatically.</div>`;
+    const drows = (devices || []).map((d) => `<tr><td><b style="color:#fff">${esc(d.sn)}</b></td><td>${dtime(d.last_seen)}</td><td>${esc(d.last_ip || '-')}</td>
+      <td>${d.approved ? '<span class="pill pill-green">approved</span>' : '<span class="pill pill-grey">blocked</span>'}</td>
+      <td>${ROLE === 'owner' ? `<button class="mini" onclick="ADMIN.approveDevice('${esc(d.sn)}', ${!d.approved})">${d.approved ? 'Block' : 'Approve'}</button>` : ''}</td></tr>`);
+    $('#ma-devices').innerHTML = setup + (drows.length ? tbl(['Serial no.', 'Last seen', 'IP', 'Status', ''], drows) : '<p class="hint">No scanner has connected yet.</p>');
+
+    // Attendance
+    const arows = ((att && att.rows) || []).map((r) => `<tr><td><b style="color:#fff">${esc(r.membership_id)}</b></td><td>${esc(r.name || '-')}</td>
+      <td>${new Date(r.first_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</td><td>${esc(String(r.source || '').startsWith('manual') ? 'Manual' : 'Fingerprint')}</td></tr>`);
+    $('#ma-attendance').innerHTML = arows.length ? tbl(['Member ID', 'Name', 'First in', 'How'], arows) : '<p class="hint">No check-ins on this day.</p>';
+
+    // Unmatched
+    const urows = (unmatched || []).map((u) => `<tr><td><b style="color:#fff">${esc(u.device_user_id)}</b></td><td>${u.punches}</td><td>${dtime(u.last_punch)}</td>
+      <td><button class="mini" onclick="ADMIN.linkScannerUser('${esc(u.device_user_id)}')">Link to member</button></td></tr>`);
+    $('#ma-unmatched').innerHTML = urows.length ? tbl(['Scanner user ID', 'Punches', 'Last punch', ''], urows) : '<p class="hint">Nothing unmatched. 👍</p>';
+
+    loadBoard(); loadRewards(reds);
+    // TV
+    const tv = await api.get('/api/admin/tv-key');
+    const tvUrl = tv && tv.key ? `${location.origin}/tv?key=${tv.key}` : '';
+    $('#ma-tv').innerHTML = tvUrl ? `<div class="form" style="padding:18px 20px;font-size:14px;line-height:1.8">Open this link full-screen on the gym TV (it refreshes every 30 seconds):<br>
+      <a href="${esc(tvUrl)}" target="_blank" rel="noopener" style="color:#fff;word-break:break-all">${esc(tvUrl)}</a><br>
+      <button class="mini" style="margin-top:10px" onclick="ADMIN.rotateTv()">New link (old one stops working)</button></div>` : '';
+  }
+  async function loadBoard() {
+    const period = $('#ma-period').value;
+    const rows = await api.get('/api/admin/points/leaderboard?period=' + period + '&limit=25') || [];
+    $('#ma-board').innerHTML = rows.length ? tbl(['#', 'Member ID', 'Name', 'Points', 'Tier'], rows.map((r) =>
+      `<tr><td>${r.rank}</td><td><b style="color:#fff">${esc(r.membership_id)}</b></td><td>${esc(r.name)}</td><td><b style="color:var(--red)">${r.points}</b></td><td>${esc(r.tier)}</td></tr>`))
+      : '<p class="hint">No points yet.</p>';
+  }
+  async function loadRewards(reds) {
+    const items = await api.get('/api/admin/rewards') || [];
+    const rr = items.map((w) => `<tr><td><b style="color:#fff">${esc(w.name)}</b><br><span class="hint">${esc(w.description || '')}</span></td><td>${w.cost} pts</td>
+      <td>${w.stock == null ? '∞' : w.stock}</td><td>${w.active ? '<span class="pill pill-green">live</span>' : '<span class="pill pill-grey">hidden</span>'}</td>
+      <td>${ROLE === 'owner' ? `<button class="mini" onclick="ADMIN.editReward(${w.id})">Edit</button>${w.active ? ` <button class="mini" onclick="ADMIN.hideReward(${w.id})">Hide</button>` : ''}` : ''}</td></tr>`);
+    $('#ma-rewards').innerHTML = rr.length ? tbl(['Reward', 'Cost', 'Stock', 'Status', ''], rr) : '<p class="hint">No rewards yet. Add a few (e.g. water bottle 500 pts, T-shirt 1500 pts, 1 free PT session 2500 pts).</p>';
+    _rewards = items;
+    reds = reds || await api.get('/api/admin/redemptions') || [];
+    const rd = reds.slice(0, 50).map((r) => `<tr><td>${dtime(r.created_at)}</td><td><b style="color:#fff">${esc(r.membership_id)}</b> ${esc(r.name || '')}</td><td>${esc(r.reward_name)}</td><td>${r.cost} pts</td>
+      <td>${r.status === 'pending' ? `<button class="mini" style="border-color:#3ecf8e;color:#3ecf8e" onclick="ADMIN.handleRedemption(${r.id}, 'fulfilled')">Given</button> <button class="mini" onclick="ADMIN.handleRedemption(${r.id}, 'rejected')">Reject (refund)</button>` : badge(r.status)}</td></tr>`);
+    $('#ma-redemptions').innerHTML = rd.length ? tbl(['When', 'Member', 'Reward', 'Cost', ''], rd) : '<p class="hint">No reward requests yet.</p>';
+  }
+  async function approveDevice(sn, approved) { await api.send('/api/admin/devices/' + encodeURIComponent(sn) + '/approve', 'POST', { approved }); loadMemberApp(); }
+  async function linkScannerUser(devId) {
+    const d = await openForm('Link scanner user ' + devId, [{ key: 'member', label: 'Member ID (e.g. 718MMA123)', placeholder: '718MMA123' }]);
+    if (!d) return;
+    const r = await api.send('/api/admin/device-map', 'POST', { device_user_id: devId, member: d.member });
+    if (r.ok) await notifyModal('Linked', `Scanner user <b style="color:#fff">${esc(devId)}</b> → <b style="color:#fff">${esc(r.member_id)}</b>. ${r.reprocessed} missed punch(es) counted.<br><span class="hint">Tip: it's simpler to re-enrol them on the scanner with User ID = their Member ID number.</span>`);
+    else await notifyModal('Failed', esc(r.error || 'Could not link.'));
+    loadMemberApp();
+  }
+  $('#ma-date').addEventListener('change', loadMemberApp);
+  $('#ma-period').addEventListener('change', loadBoard);
+  $('#ma-manual').addEventListener('click', async () => {
+    const d = await openForm('Manual check-in', [{ key: 'member', label: 'Member ID (e.g. 718MMA123)', placeholder: '718MMA123' }]);
+    if (!d) return;
+    const r = await api.send('/api/admin/attendance/manual', 'POST', d);
+    if (r.ok) await notifyModal(r.already ? 'Already checked in' : 'Checked in', r.already ? 'This member is already checked in today.' : `+${r.awarded} points. Streak ${r.streak}, ${r.visits} visits.`);
+    else await notifyModal('Failed', esc(r.error || 'Could not check in.'));
+    loadMemberApp();
+  });
+  $('#ma-award').addEventListener('click', async () => {
+    const rules = (await api.get('/api/admin/points/rules') || {}).rules || {};
+    const d = await openForm('Give points', [
+      { key: 'member', label: 'Member ID (e.g. 718MMA123)', placeholder: '718MMA123' },
+      { key: 'category', label: 'Reason', type: 'select', value: 'coach_award', options: Object.keys(CAT_LABEL).map((k) => [k, CAT_LABEL[k] + (rules[k] ? ` (${rules[k]} pts)` : '')]) },
+      { key: 'points', label: 'Points (blank = default for the reason; negative to take back, owner only)', type: 'number' },
+      { key: 'note', label: 'Note (shown to the member)', placeholder: 'Great sparring today' },
+    ]);
+    if (!d) return;
+    const r = await api.send('/api/admin/points/award', 'POST', d);
+    if (r.ok) await notifyModal('Points given', `${r.awarded > 0 ? '+' : ''}${r.awarded} points to <b style="color:#fff">${esc(r.member_id)}</b>. Balance now ${r.summary.balance}.`);
+    else await notifyModal('Failed', esc(r.error || 'Could not give points.'));
+    loadBoard();
+  });
+  $('#ma-history').addEventListener('click', async () => {
+    const d = await openForm('Member points history', [{ key: 'member', label: 'Member ID (e.g. 718MMA123)', placeholder: '718MMA123' }]);
+    if (!d) return;
+    const r = await api.get('/api/admin/points/ledger?member=' + encodeURIComponent(d.member));
+    if (!r || r.error) { await notifyModal('Not found', esc((r && r.error) || 'Member not found.')); return; }
+    const s = r.summary;
+    const rows = r.rows.map((x) => `<tr><td style="padding:6px 8px">${dtime(x.created_at)}</td><td style="padding:6px 8px">${esc(CAT_LABEL[x.category] || x.category)}</td><td style="padding:6px 8px">${esc(x.note || '')}</td>
+      <td style="padding:6px 8px;text-align:right;color:${x.points < 0 ? 'var(--red)' : '#3ecf8e'}">${x.points > 0 ? '+' : ''}${x.points}</td>
+      <td style="padding:6px 8px">${ROLE === 'owner' ? `<button class="mini" onclick="ADMIN.delPoints(${x.id})">Remove</button>` : ''}</td></tr>`).join('');
+    await detailsModal('Points · ' + r.member_id, `<p style="margin-bottom:12px">Balance <b style="color:#fff">${s.balance}</b> · This month ${s.month} · Lifetime ${s.lifetime} · ${esc(s.tier)} · ${s.visits} visits · streak ${s.streak}</p>
+      <div style="overflow-x:auto;max-height:55vh"><table style="width:100%;font-size:13px">${rows || '<tr><td class="hint">No points yet.</td></tr>'}</table></div>`);
+  });
+  async function delPoints(id) { if (!(await confirmModal('Remove points entry', 'Remove this points entry? This cannot be undone.', 'Remove'))) return; await api.send('/api/admin/points/' + id, 'DELETE'); await notifyModal('Removed', 'Points entry removed.'); loadBoard(); }
+  $('#ma-rules').addEventListener('click', async () => {
+    const data = await api.get('/api/admin/points/rules'); if (!data) return;
+    const r = data.rules;
+    const F = [['checkin', 'Gym check-in'], ['early_bird', 'Early bird bonus'], ['early_bird_before_hour', 'Early bird = before this hour (24h)'], ['streak7', '7-visit streak'], ['streak30', '30-visit streak'],
+      ['visits25', '25 visits milestone'], ['visits50', '50 visits milestone'], ['visits100', '100 visits milestone'], ['class_attended', 'Attended a booked class'],
+      ['meals3', 'Logged all 3 meals'], ['protein_target', 'Hit protein target'], ['weigh_in', 'Weekly weigh-in'], ['coach_award', 'Coach award (default)'],
+      ['belt_promotion', 'Belt / grading'], ['event', 'Event / fight'], ['referral', 'Referral'], ['renewal_on_time', 'Renewed on time'],
+      ['scans_per_day', 'Meal scans per member per day'], ['assistant_per_day', 'Coach 718 questions per member per day'], ['ai_monthly_budget_inr', 'AI budget per month (₹)']];
+    const fields = F.map(([k, l]) => ({ key: k, label: l, type: 'number', value: r[k] }))
+      .concat([['silver', 'Silver tier at (lifetime pts)'], ['gold', 'Gold tier at'], ['black', 'Black tier at']].map(([k, l]) => ({ key: 't_' + k, label: l, type: 'number', value: r.tiers[k] })));
+    const d = await openForm('Points rules', fields);
+    if (!d) return;
+    if (ROLE !== 'owner') { await notifyModal('Owner only', 'Only the owner can change the points rules.'); return; }
+    const body = { tiers: { silver: d.t_silver, gold: d.t_gold, black: d.t_black } };
+    F.forEach(([k]) => { body[k] = d[k]; });
+    const res = await api.send('/api/admin/points/rules', 'POST', body);
+    await notifyModal(res.ok ? 'Saved' : 'Failed', res.ok ? 'Points rules updated.' : esc(res.error || 'Could not save.'));
+  });
+  async function editReward(id) {
+    const w = _rewards.find((x) => x.id === id) || {};
+    const d = await openForm(id ? 'Edit reward' : 'Add reward', [
+      { key: 'name', label: 'Reward name', value: w.name || '', placeholder: '718 water bottle' },
+      { key: 'description', label: 'Short description', value: w.description || '' },
+      { key: 'cost', label: 'Cost in points', type: 'number', value: w.cost || '' },
+      { key: 'stock', label: 'Stock (blank = unlimited)', type: 'number', value: w.stock == null ? '' : w.stock },
+      { key: 'sort', label: 'Order (lower shows first)', type: 'number', value: w.sort || 0 },
+    ]);
+    if (!d) return;
+    const r = await api.send('/api/admin/rewards', 'POST', { ...d, id: id || undefined, active: true });
+    if (!r.ok) await notifyModal('Failed', esc(r.error || 'Could not save.'));
+    loadRewards();
+  }
+  async function hideReward(id) { await api.send('/api/admin/rewards/' + id, 'DELETE'); loadRewards(); }
+  $('#ma-add-reward').addEventListener('click', () => editReward(0));
+  async function handleRedemption(id, status) {
+    if (status === 'rejected' && !(await confirmModal('Reject request', 'Reject this request? The points go back to the member.', 'Reject'))) return;
+    const r = await api.send('/api/admin/redemptions/' + id, 'POST', { status });
+    if (!r.ok) await notifyModal('Failed', esc(r.error || 'Could not update.'));
+    loadMemberApp();
+  }
+  async function rotateTv() {
+    if (!(await confirmModal('New TV link', 'Make a new TV link? The current link on the TV will stop working.', 'Make new link'))) return;
+    await api.get('/api/admin/tv-key?rotate=1'); loadMemberApp();
+  }
+  // Members table → "App" button: app status + the 6-digit code a member uses to link their app account.
+  async function appAccess(id, reset) {
+    if (reset && !(await confirmModal('New app code', 'Make a new app code? The old code stops working.', 'New code'))) return;
+    const r = await api.get('/api/admin/members/' + id + '/app-access' + (reset ? '?reset=1' : ''));
+    if (!r || r.error) { await notifyModal('App access', esc((r && r.error) || 'Could not load.')); return; }
+    const status = r.email
+      ? `Linked to <b style="color:#fff">${esc(r.email)}</b>${r.appAccount ? ` · last sign-in ${dtime(r.lastLogin)}` : ' · no app login yet'}`
+      : 'Not linked to the app yet.';
+    await notifyModal('Member app · ' + esc(r.memberId), `${status}<br><br>
+      To join: open <b style="color:#fff">${esc(location.host)}/app</b>, create an account, then enter<br>
+      Member ID <b style="color:#fff">${esc(r.memberId)}</b> and ${r.hasPhone ? 'their mobile number on file, <b style="color:#fff">or</b> ' : ''}app code
+      <b style="color:var(--red);font-size:22px;letter-spacing:3px">${esc(r.code)}</b>${r.codeUsedAt ? ' <span class="hint">(already used)</span>' : ''}<br>
+      <button class="mini" style="margin-top:12px" onclick="ADMIN.appAccess(${id}, true)">New code</button>`);
+  }
+
+  window.ADMIN = { setEventStatus, editEvent, delEvent, editCert, delCert, setTrial, delTrial, setCollab, delCollab, editPlan, renewMember, editMember, showDetails, delMember, delPayment, clearPending, importMembers, delExpense, saveClosure, clearClosure, delClass, delVideo, delDiet, uploadDiet, uploadVideoFile, approveDevice, linkScannerUser, delPoints, editReward, hideReward, handleRedemption, rotateTv, appAccess };
   initLogin();
   checkAuth();
 })();

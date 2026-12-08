@@ -72,6 +72,11 @@ services:
         sync: false
       - key: BREVO_API_KEY
         sync: false
+      # --- Member app AI (meal scan + Coach 718) via OpenRouter ---
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: anthropic/claude-haiku-5.5
       # --- URLs (set to your Render URL after the first deploy) ---
       - key: SITE_URL
         sync: false

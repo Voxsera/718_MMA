@@ -26,17 +26,30 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 *
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '').replace(/\/+$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const STORAGE_BUCKET = process.env.SUPABASE_BUCKET || 'media';
-async function uploadToStorage(buffer, filename, contentType) {
+async function uploadToStorage(buffer, filename, contentType, folder = 'diet') {
+  return (await uploadToStorageObj(buffer, filename, contentType, folder)).url;
+}
+// Same as uploadToStorage but also returns the object path (needed to delete it later).
+async function uploadToStorageObj(buffer, filename, contentType, folder = 'diet') {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error('Supabase Storage not configured (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY).');
   const safe = (filename || 'file').replace(/[^a-zA-Z0-9._-]/g, '');
-  const objPath = `diet/${Date.now()}_${safe}`;
+  const objPath = `${folder}/${Date.now()}_${safe}`;
   const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${objPath}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`, apikey: SUPABASE_SERVICE_ROLE_KEY, 'Content-Type': contentType || 'application/octet-stream', 'x-upsert': 'true' },
     body: buffer,
   });
   if (!r.ok) throw new Error('Storage upload failed: ' + (await r.text()));
-  return `${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${objPath}`;
+  return { url: `${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${objPath}`, path: objPath };
+}
+async function deleteFromStorage(paths) {
+  if (!paths || !paths.length || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
+  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`, apikey: SUPABASE_SERVICE_ROLE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prefixes: paths }),
+  });
+  if (!r.ok) throw new Error('Storage delete failed: ' + (await r.text()));
 }
 
 // Larger limit for video file uploads
@@ -590,6 +603,66 @@ app.get('/api/auth/me', h(async (req, res) => {
 }));
 
 app.post('/api/auth/logout', (req, res) => { res.clearCookie('user_token'); res.json({ ok: true }); });
+
+// ----------------------------- Link an app account to an existing member ---
+// Members added at the front desk or imported from Excel often have no email on file. In the app they
+// sign up with any email, then enter their Member ID + the mobile number on file (or a 6-digit app code
+// from the front desk). That writes their email onto the membership, so the app unlocks.
+const linkTries = new Map(); // email -> { n, at }
+function tooManyLinkTries(email) {
+  const now = Date.now(); const t = linkTries.get(email);
+  if (!t || now - t.at > 15 * 60000) { linkTries.set(email, { n: 1, at: now }); return false; }
+  t.n += 1; return t.n > 6;
+}
+const onlyDigits = (s) => String(s || '').replace(/\D/g, '');
+const maskEmail = (e) => { const [u, d] = String(e || '').split('@'); return d ? `${u.slice(0, 2)}***@${d}` : '***'; };
+const normMemberId = (s) => { const v = String(s || '').trim().toUpperCase().replace(/\s+/g, ''); return /^\d+$/.test(v) ? '718MMA' + v : v; };
+async function initAppLink() {
+  await db.run(`CREATE TABLE IF NOT EXISTS member_app_codes (
+    membership_id TEXT PRIMARY KEY, code TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT now(), used_at TIMESTAMPTZ, used_by TEXT)`);
+}
+app.post('/api/me/link-membership', requireUser, h(async (req, res) => {
+  const email = String(req.user.email || '').toLowerCase();
+  const memberId = normMemberId(req.body && req.body.memberId);
+  const proof = String((req.body && req.body.proof) || '').trim();
+  if (!memberId || !proof) return res.status(400).json({ error: 'Enter your Member ID and your mobile number or app code.' });
+  if (tooManyLinkTries(email)) return res.status(429).json({ error: 'Too many tries. Wait 15 minutes or ask the front desk.' });
+  const rows = await db.all('SELECT id, email, phone FROM user_memberships WHERE UPPER(membership_id)=$1', [memberId]);
+  const fail = () => res.status(400).json({ error: "That Member ID and mobile number / code don't match. Please check with the front desk." });
+  if (!rows.length) return fail();
+  const pd = onlyDigits(proof);
+  const phoneOk = pd.length >= 10 && rows.some((r) => { const p = onlyDigits(r.phone); return p.length >= 10 && p.slice(-10) === pd.slice(-10); });
+  const code = await db.get('SELECT code FROM member_app_codes WHERE membership_id=$1', [memberId]);
+  const codeOk = !!code && proof.replace(/\s+/g, '') === code.code;
+  if (!phoneOk && !codeOk) return fail();
+  const other = rows.find((r) => r.email && r.email.toLowerCase() !== email);
+  if (other) return res.status(409).json({ error: `This membership is already linked to ${maskEmail(other.email)}. Sign in with that email, or ask the front desk to change it.` });
+  const clash = await db.get("SELECT membership_id FROM user_memberships WHERE email=$1 AND UPPER(COALESCE(membership_id,''))<>$2 LIMIT 1", [email, memberId]);
+  if (clash) return res.status(409).json({ error: `This email is already used for member ${clash.membership_id}. Sign up with a different email.` });
+  await db.run("UPDATE user_memberships SET email=$1 WHERE UPPER(membership_id)=$2 AND COALESCE(email,'')=''", [email, memberId]);
+  await db.run("UPDATE payments SET email=$1 WHERE UPPER(membership_id)=$2 AND COALESCE(email,'')=''", [email, memberId]);
+  if (codeOk) await db.run('UPDATE member_app_codes SET used_at=now(), used_by=$2 WHERE membership_id=$1', [memberId, email]);
+  linkTries.delete(email);
+  const membership = await activeMembership(email);
+  res.json({ ok: true, memberId, membership, expired: !membership });
+}));
+// Front desk: see whether a member has the app, and get / reset their 6-digit app code.
+app.get('/api/admin/members/:id/app-access', requireAdmin, h(async (req, res) => {
+  const m = await db.get('SELECT * FROM user_memberships WHERE id=$1', [req.params.id]);
+  if (!m) return res.status(404).json({ error: 'Member not found.' });
+  const memberId = normMemberId(m.membership_id);
+  if (!memberId) return res.status(400).json({ error: 'This member has no Member ID.' });
+  let code = await db.get('SELECT * FROM member_app_codes WHERE membership_id=$1', [memberId]);
+  if (!code || req.query.reset === '1') {
+    const fresh = String(crypto.randomInt(100000, 1000000));
+    code = await db.get(`INSERT INTO member_app_codes (membership_id, code) VALUES ($1,$2)
+      ON CONFLICT (membership_id) DO UPDATE SET code=$2, created_at=now(), used_at=NULL, used_by=NULL RETURNING *`, [memberId, fresh]);
+  }
+  const linked = await db.get("SELECT email FROM user_memberships WHERE UPPER(membership_id)=$1 AND COALESCE(email,'')<>'' LIMIT 1", [memberId]);
+  const account = linked ? await db.get('SELECT last_login FROM users WHERE email=$1', [linked.email]) : null;
+  res.json({ memberId, email: linked ? linked.email : '', hasPhone: onlyDigits(m.phone).length >= 10, code: code.code, codeUsedAt: code.used_at,
+    appAccount: !!account, lastLogin: account ? account.last_login : null });
+}));
 
 // ----------------------------- Admin --------------------------------------
 app.post('/api/admin/login', (req, res) => {
@@ -1271,6 +1344,12 @@ app.post('/api/admin/diet', requireAdmin, upload.single('image'), h(async (req, 
 }));
 app.delete('/api/admin/diet/:id', requireAdmin, h(async (req, res) => { await db.run('DELETE FROM diet_posts WHERE id=$1', [req.params.id]); res.json({ ok: true }); }));
 
+// ----------------------------- Points, check-ins, food scan, assistant ----
+const gamify = require('./gamify').register(app, {
+  db, h, requireMember, requireAdmin, requireOwner, getSetting, setSetting, sharp, deleteFromStorage,
+  uploadToStorage: uploadToStorageObj,
+});
+
 // ----------------------------- Static / SPA -------------------------------
 app.use('/uploads', express.static(UPLOADS_DIR));
 app.use('/admin', express.static(path.join(__dirname, 'public', 'admin')));
@@ -1289,6 +1368,8 @@ if (fs.existsSync(clientDist)) {
 // ----------------------------- Startup ------------------------------------
 (async () => {
   await db.init();
+  await gamify.init();
+  await initAppLink();
   await backfillMemberIds(); // give existing members a Member ID
   const c = await db.get('SELECT COUNT(*)::int n FROM courses');
   if (!c || !c.n) { console.log('Empty DB - seeding demo content...'); await require('./seed')(); }

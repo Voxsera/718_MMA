@@ -40,6 +40,7 @@ export default function Dashboard() {
 
             <Reveal delay={0.1}><div className="price-card">
               <div className="section-label">Quick Links</div>
+              <a href="/app" className="btn btn-primary btn-block" style={{ marginBottom: 10 }}>Open Member App →</a>
               <Link to="/events" className="btn btn-outline btn-block" style={{ marginBottom: 10 }}>Upcoming Events</Link>
               <Link to="/food" className="btn btn-outline btn-block" style={{ marginBottom: 10 }}>Order Food</Link>
               <button className="btn btn-primary btn-block" onClick={async () => { await logout(); navigate('/'); }}>Logout</button>

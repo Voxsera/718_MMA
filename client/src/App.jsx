@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import Navbar from './components/Navbar.jsx';
@@ -6,6 +7,7 @@ import ScrollToTop from './components/ScrollToTop.jsx';
 // import Preloader from './components/Preloader.jsx'; // old loading-bar intro — swap back anytime
 import SplashScreen from './components/splash/SplashScreen.jsx';
 import TargetCursor from './components/TargetCursor.jsx';
+import AppInstallPrompt from './components/AppInstallPrompt.jsx';
 import Home from './pages/Home.jsx';
 import Courses from './pages/Courses.jsx';
 import CourseDetail from './pages/CourseDetail.jsx';
@@ -25,8 +27,17 @@ import Dashboard from './pages/Dashboard.jsx';
 import Terms from './pages/Terms.jsx';
 import Privacy from './pages/Privacy.jsx';
 
+// Member app (/app) and gym TV board (/tv) load separately, without the website's navbar/footer/intro.
+const MemberApp = lazy(() => import('./member/MemberApp.jsx'));
+const TvBoard = lazy(() => import('./member/TvBoard.jsx'));
+const appFallback = <div style={{ minHeight: '100vh', background: '#040404' }} />;
+
 export default function App() {
   const location = useLocation();
+  if (location.pathname === '/app' || location.pathname.startsWith('/app/')) {
+    return <Suspense fallback={appFallback}><Routes><Route path="/app/*" element={<MemberApp />} /></Routes></Suspense>;
+  }
+  if (location.pathname === '/tv') return <Suspense fallback={appFallback}><TvBoard /></Suspense>;
   return (
     <>
       <SplashScreen />
@@ -64,6 +75,7 @@ export default function App() {
         </Routes>
       </AnimatePresence>
       <Footer />
+      <AppInstallPrompt />
     </>
   );
 }
