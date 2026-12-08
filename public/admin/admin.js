@@ -1059,7 +1059,7 @@
       The first scanner that connects is approved automatically.</div>`;
     const drows = (devices || []).map((d) => `<tr><td><b style="color:#fff">${esc(d.sn)}</b></td><td>${dtime(d.last_seen)}</td><td>${esc(d.last_ip || '-')}</td>
       <td>${d.approved ? '<span class="pill pill-green">approved</span>' : '<span class="pill pill-grey">blocked</span>'}</td>
-      <td>${ROLE === 'owner' ? `<button class="mini" onclick="ADMIN.approveDevice('${esc(d.sn)}', ${!d.approved})">${d.approved ? 'Block' : 'Approve'}</button>` : ''}</td></tr>`);
+      <td>${ROLE === 'owner' ? `<button class="mini" onclick="ADMIN.approveDevice('${esc(d.sn)}', ${!d.approved})">${d.approved ? 'Block' : 'Approve'}</button> <button class="mini" onclick="ADMIN.removeDevice('${esc(d.sn)}')">Remove</button>` : ''}</td></tr>`);
     $('#ma-devices').innerHTML = setup + (drows.length ? tbl(['Serial no.', 'Last seen', 'IP', 'Status', ''], drows) : '<p class="hint">No scanner has connected yet.</p>');
 
     // Attendance
@@ -1098,6 +1098,10 @@
     const rd = reds.slice(0, 50).map((r) => `<tr><td>${dtime(r.created_at)}</td><td><b style="color:#fff">${esc(r.membership_id)}</b> ${esc(r.name || '')}</td><td>${esc(r.reward_name)}</td><td>${r.cost} pts</td>
       <td>${r.status === 'pending' ? `<button class="mini" style="border-color:#3ecf8e;color:#3ecf8e" onclick="ADMIN.handleRedemption(${r.id}, 'fulfilled')">Given</button> <button class="mini" onclick="ADMIN.handleRedemption(${r.id}, 'rejected')">Reject (refund)</button>` : badge(r.status)}</td></tr>`);
     $('#ma-redemptions').innerHTML = rd.length ? tbl(['When', 'Member', 'Reward', 'Cost', ''], rd) : '<p class="hint">No reward requests yet.</p>';
+  }
+  async function removeDevice(sn) {
+    if (!(await confirmModal('Remove scanner', `Remove scanner <b style="color:#fff">${esc(sn)}</b> from the list? Past check-ins stay. If it connects again it will need approval (or is approved automatically if no other scanner is approved).`, 'Remove'))) return;
+    await api.send('/api/admin/devices/' + encodeURIComponent(sn), 'DELETE'); loadMemberApp();
   }
   async function approveDevice(sn, approved) { await api.send('/api/admin/devices/' + encodeURIComponent(sn) + '/approve', 'POST', { approved }); loadMemberApp(); }
   async function linkScannerUser(devId) {
@@ -1204,7 +1208,7 @@
       <button class="mini" style="margin-top:12px" onclick="ADMIN.appAccess(${id}, true)">New code</button>`);
   }
 
-  window.ADMIN = { setEventStatus, editEvent, delEvent, editCert, delCert, setTrial, delTrial, setCollab, delCollab, editPlan, renewMember, editMember, showDetails, delMember, delPayment, clearPending, importMembers, delExpense, saveClosure, clearClosure, delClass, delVideo, delDiet, uploadDiet, uploadVideoFile, approveDevice, linkScannerUser, delPoints, editReward, hideReward, handleRedemption, rotateTv, appAccess };
+  window.ADMIN = { setEventStatus, editEvent, delEvent, editCert, delCert, setTrial, delTrial, setCollab, delCollab, editPlan, renewMember, editMember, showDetails, delMember, delPayment, clearPending, importMembers, delExpense, saveClosure, clearClosure, delClass, delVideo, delDiet, uploadDiet, uploadVideoFile, approveDevice, removeDevice, linkScannerUser, delPoints, editReward, hideReward, handleRedemption, rotateTv, appAccess };
   initLogin();
   checkAuth();
 })();

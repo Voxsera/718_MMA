@@ -594,6 +594,12 @@ Logged today: ${food.totals.calories} kcal, ${food.totals.protein_g} g protein (
     await db.run('INSERT INTO devices (sn, approved) VALUES ($1, $2) ON CONFLICT (sn) DO UPDATE SET approved=$2', [req.params.sn, req.body && req.body.approved !== false]);
     res.json({ ok: true });
   }));
+  // Remove a scanner from the list (past check-ins stay). If no approved scanner is left,
+  // the next one that connects is approved automatically again.
+  app.delete('/api/admin/devices/:sn', requireOwner, h(async (req, res) => {
+    const row = await db.get('DELETE FROM devices WHERE sn=$1 RETURNING sn', [req.params.sn]);
+    res.json({ ok: !!row });
+  }));
   app.get('/api/admin/device-map', requireAdmin, h(async (req, res) => res.json(await db.all('SELECT * FROM device_user_map ORDER BY device_user_id'))));
   // Map a scanner user number to a member when it isn't simply their Member ID number.
   app.post('/api/admin/device-map', requireAdmin, h(async (req, res) => {
