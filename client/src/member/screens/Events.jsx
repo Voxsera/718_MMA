@@ -3,6 +3,15 @@ import { m, fmtDate } from '../mapi.js';
 import { Top } from '../MemberApp.jsx';
 import Icon from '../Icon.jsx';
 
+// Admins type the date freely: a real date (2026-11-29) is formatted, anything else ("To be announced") is shown as typed.
+const eventDate = (d) => {
+  const s = String(d || '').trim();
+  if (!s) return 'Date TBA';
+  return /^\d{4}-\d{2}-\d{2}/.test(s) && !isNaN(new Date(s))
+    ? fmtDate(s, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+    : s;
+};
+
 export default function Events() {
   const [events, setEvents] = useState(null);
   const [tab, setTab] = useState('upcoming');
@@ -24,7 +33,7 @@ export default function Events() {
         <div className="m-card" key={e.id} style={{ overflow: 'hidden' }}>
           {e.image && <img className="m-ev-img" src={e.image} alt="" loading="lazy" />}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', color: 'var(--red)', fontFamily: 'var(--cond)', fontWeight: 700, letterSpacing: 1.5, textTransform: 'uppercase', fontSize: 13 }}>
-            <Icon name="calendar" size={15} />{e.event_date ? fmtDate(e.event_date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'Date TBA'}
+            <Icon name="calendar" size={15} />{eventDate(e.event_date)}
           </div>
           <h3 className="m-h" style={{ fontSize: 24, margin: '6px 0' }}>{e.title}</h3>
           {e.location && <div className="m-small">{e.location}</div>}

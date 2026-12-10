@@ -68,6 +68,14 @@ function register(app, deps) {
 
   // ---------------------------------------------------------------- schema
   async function initSchema() {
+    // Check-ins used to live in a table called "checkins". That name can clash with a table another app made in the
+    // same database, so they now live in "member_checkins". Move our old table over (only if it is ours); never touch theirs.
+    const colsOf = async (t) => (await db.all(
+      'SELECT column_name AS c FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1', [t])).map((r) => r.c);
+    const oldCols = await colsOf('checkins');
+    if (!(await colsOf('member_checkins')).length && ['member_id', 'day', 'first_at', 'source'].every((c) => oldCols.includes(c))) {
+      await db.run('ALTER TABLE checkins RENAME TO member_checkins');
+    }
     await db.run(`
       CREATE TABLE IF NOT EXISTS points_ledger (
         id SERIAL PRIMARY KEY, member_id TEXT NOT NULL, category TEXT NOT NULL, points INTEGER NOT NULL,
@@ -75,7 +83,7 @@ function register(app, deps) {
       );
       CREATE INDEX IF NOT EXISTS points_ledger_email_idx ON points_ledger(member_id);
       CREATE INDEX IF NOT EXISTS points_ledger_created_idx ON points_ledger(created_at);
-      CREATE TABLE IF NOT EXISTS checkins (
+      CREATE TABLE IF NOT EXISTS member_checkins (
         id SERIAL PRIMARY KEY, member_id TEXT NOT NULL, day DATE NOT NULL, first_at TIMESTAMPTZ NOT NULL,
         source TEXT, UNIQUE(member_id, day)
       );
@@ -192,13 +200,13 @@ function register(app, deps) {
     return {
       balance: s.balance, lifetime: s.lifetime, month: s.month, month_rank: rank,
       tier: tierFor(s.lifetime, r), next_tier: next ? { name: next[0], at: next[1], remaining: next[1] - s.lifetime } : null,
-      streak: await streakFor(member_id), visits: (await db.get('SELECT COUNT(*)::int n FROM checkins WHERE member_id=$1', [member_id])).n,
+      streak: await streakFor(member_id), visits: (await db.get('SELECT COUNT(*)::int n FROM member_checkins WHERE member_id=$1', [member_id])).n,
     };
   }
 
   // A streak survives one rest day: visits at most 2 calendar days apart keep it going.
   async function streakFor(member_id) {
-    const rows = await db.all("SELECT to_char(day,'YYYY-MM-DD') d FROM checkins WHERE member_id=$1 ORDER BY day DESC LIMIT 120", [member_id]);
+    const rows = await db.all("SELECT to_char(day,'YYYY-MM-DD') d FROM member_checkins WHERE member_id=$1 ORDER BY day DESC LIMIT 120", [member_id]);
     if (!rows.length) return 0;
     const dayMs = (d) => Date.parse(d + 'T00:00:00Z');
     if (dayMs(istDay()) - dayMs(rows[0].d) > 2 * 86400000) return 0;
@@ -231,7 +239,7 @@ function register(app, deps) {
     const r = await rules();
     const day = istDay(at);
     const ins = await db.get(
-      'INSERT INTO checkins (member_id, day, first_at, source) VALUES ($1,$2,$3,$4) ON CONFLICT (member_id, day) DO NOTHING RETURNING id',
+      'INSERT INTO member_checkins (member_id, day, first_at, source) VALUES ($1,$2,$3,$4) ON CONFLICT (member_id, day) DO NOTHING RETURNING id',
       [member_id, day, at, source]);
     if (!ins) return { already: true, awarded: 0 };
     let awarded = await award(member_id, 'checkin', r.checkin, `checkin:${member_id}:${day}`, 'Gym check-in');
@@ -239,7 +247,7 @@ function register(app, deps) {
     const streak = await streakFor(member_id);
     if (streak > 0 && streak % 30 === 0) awarded += await award(member_id, 'streak', r.streak30, `streak30:${member_id}:${day}`, `${streak}-visit streak`);
     else if (streak > 0 && streak % 7 === 0) awarded += await award(member_id, 'streak', r.streak7, `streak7:${member_id}:${day}`, `${streak}-visit streak`);
-    const visits = (await db.get('SELECT COUNT(*)::int n FROM checkins WHERE member_id=$1', [member_id])).n;
+    const visits = (await db.get('SELECT COUNT(*)::int n FROM member_checkins WHERE member_id=$1', [member_id])).n;
     const ms = { 25: r.visits25, 50: r.visits50, 100: r.visits100 };
     if (ms[visits]) awarded += await award(member_id, 'milestone', ms[visits], `visits:${member_id}:${visits}`, `${visits} visits`);
     // Attended a class they booked for today.
@@ -331,7 +339,7 @@ If the photo is not food, reply {"is_food":false}.`;
     res.json({ period, rows: rows.map(({ member_id, ...x }) => ({ ...x, me: member_id === req.mid })), me: await summaryFor(req.mid) });
   }));
   app.get('/api/me/attendance', memberOnly, h(async (req, res) => {
-    res.json(await db.all("SELECT to_char(day,'YYYY-MM-DD') AS day, first_at, source FROM checkins WHERE member_id=$1 ORDER BY day DESC LIMIT 90", [req.mid]));
+    res.json(await db.all("SELECT to_char(day,'YYYY-MM-DD') AS day, first_at, source FROM member_checkins WHERE member_id=$1 ORDER BY day DESC LIMIT 90", [req.mid]));
   }));
   app.get('/api/points/rules', memberOnly, h(async (req, res) => {
     const r = await rules();
@@ -348,7 +356,7 @@ If the photo is not food, reply {"is_food":false}.`;
     if (!key || req.query.key !== key) return res.status(401).json({ error: 'Invalid screen key.' });
     const [month, all] = await Promise.all([leaderboard('month', 10), leaderboard('all', 10)]);
     const strip = (rows) => rows.map(({ member_id, ...x }) => x);
-    res.json({ month: strip(month), all: strip(all), today: (await db.get('SELECT COUNT(*)::int n FROM checkins WHERE day=$1', [istDay()])).n });
+    res.json({ month: strip(month), all: strip(all), today: (await db.get('SELECT COUNT(*)::int n FROM member_checkins WHERE day=$1', [istDay()])).n });
   }));
 
   // ---------- Member: nutrition
@@ -576,7 +584,7 @@ Logged today: ${food.totals.calories} kcal, ${food.totals.protein_g} g protein (
     const day = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : istDay();
     res.json({ day, rows: await db.all(`SELECT c.member_id, c.first_at, c.source,
         ${NAME_SQL('c.member_id')} AS name, c.member_id AS membership_id
-      FROM checkins c WHERE c.day=$1 ORDER BY c.first_at`, [day]) });
+      FROM member_checkins c WHERE c.day=$1 ORDER BY c.first_at`, [day]) });
   }));
   // Reception fallback when the scanner is down or a fingerprint won't read.
   app.post('/api/admin/attendance/manual', requireAdmin, h(async (req, res) => {

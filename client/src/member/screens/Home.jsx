@@ -14,8 +14,11 @@ export default function Home() {
   const [classes, setClasses] = useState([]);
   const [status, setStatus] = useState(null);
 
+  const [ptsErr, setPtsErr] = useState(false);
+  const loadPts = () => { setPtsErr(false); m.get('/api/me/points').then((r) => (r.ok ? setPts(r.data) : setPtsErr(true))); };
+
   useEffect(() => {
-    m.get('/api/me/points').then((r) => r.ok && setPts(r.data));
+    loadPts();
     m.get('/api/food/today').then((r) => r.ok && setFood(r.data));
     m.get('/api/classes').then((r) => r.ok && setClasses(r.data));
     m.get('/api/status').then((r) => r.ok && setStatus(r.data));
@@ -35,7 +38,9 @@ export default function Home() {
 
       <h2 className="m-h" style={{ fontSize: 34, marginBottom: 14 }}>Hey {firstName(user.name, user.email)}, <span className="text-red">let's work.</span></h2>
 
-      {!pts ? <div className="m-skel" style={{ height: 210 }} /> : (
+      {!pts ? (ptsErr
+        ? <div className="m-card m-empty">Couldn't load your points right now. <button className="m-link" onClick={loadPts}>Try again</button></div>
+        : <div className="m-skel" style={{ height: 210 }} />) : (
         <section className="m-hero" aria-label="Your points">
           <div className="m-hero-row">
             <div>
