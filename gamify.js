@@ -31,7 +31,7 @@ const DEFAULT_RULES = {
   meals3: 5, protein_target: 10, weigh_in: 5,
   belt_promotion: 200, event: 50, coach_award: 50, referral: 300, renewal_on_time: 100,
   tiers: { silver: 1000, gold: 3000, black: 7000 },
-  scans_per_day: 3, assistant_per_day: 5,
+  scans_per_day: 4, assistant_per_day: 5,
   ai_monthly_budget_inr: 500, usd_to_inr: 88,
   ai_price_in_per_m_usd: 0.10, ai_price_out_per_m_usd: 0.50,
   default_calories: 2200, default_protein: 120,
