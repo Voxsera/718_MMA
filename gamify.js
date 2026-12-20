@@ -13,6 +13,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const multer = require('multer');
+const { FOODS, BY_ID } = require('./foods');
 
 const MAX_FOOD_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB hard limit on food photos
 const foodUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FOOD_IMAGE_BYTES, files: 1 } });
@@ -311,7 +312,19 @@ function register(app, deps) {
     return { day, logs, totals: { calories: sum('calories'), protein_g: sum('protein_g'), carbs_g: sum('carbs_g'), fat_g: sum('fat_g') } };
   }
 
-  const FOOD_PROMPT = `You estimate nutrition from a single meal photo for gym members in Hyderabad, India.
+  // Points for food (scanned or added by hand): all three main meals logged today, and protein target hit. Once a day each.
+  async function foodAwards(member_id, day) {
+    const r = await rules();
+    const food = await todayFood(member_id, day);
+    const targets = await targetsFor(member_id);
+    let awarded = 0;
+    const mainMeals = new Set(food.logs.map((l) => l.meal).filter((x) => x !== 'snack'));
+    if (mainMeals.size >= 3) awarded += await award(member_id, 'meals3', r.meals3, `meals3:${member_id}:${day}`, 'Logged all 3 meals');
+    if (food.totals.protein_g >= targets.protein_g) awarded += await award(member_id, 'protein_target', r.protein_target, `protein:${member_id}:${day}`, 'Hit protein target');
+    return { food, targets, awarded };
+  }
+
+  const FOOD_PROMPT =`You estimate nutrition from a single meal photo for gym members in Hyderabad, India.
 Indian home food, restaurant food, protein shakes and eggs are common. Estimate realistic portion sizes from the plate.
 Reply with ONLY a JSON object, no other text:
 {"is_food":true,"title":"short meal name","items":[{"name":"","portion":"","calories":0,"protein_g":0,"carbs_g":0,"fat_g":0}],
@@ -447,17 +460,52 @@ If the photo is not food, reply {"is_food":false}.`;
     [member_id, day, meal, String(out.title || 'Meal').slice(0, 80), num(t.calories, 5000), num(t.protein_g, 400), num(t.carbs_g, 800), num(t.fat_g, 400),
       JSON.stringify(items), ['low', 'medium', 'high'].includes(out.confidence) ? out.confidence : 'medium', thumbUrl, thumbPath, hash]);
 
-    // Points: all three main meals logged today, and protein target hit.
-    const food = await todayFood(member_id, day);
-    const targets = await targetsFor(member_id);
-    let awarded = 0;
-    const mainMeals = new Set(food.logs.map((l) => l.meal).filter((m) => m !== 'snack'));
-    if (mainMeals.size >= 3) awarded += await award(member_id, 'meals3', r.meals3, `meals3:${member_id}:${day}`, 'Logged all 3 meals');
-    if (food.totals.protein_g >= targets.protein_g) awarded += await award(member_id, 'protein_target', r.protein_target, `protein:${member_id}:${day}`, 'Hit protein target');
+    const { food, targets, awarded } = await foodAwards(member_id, day);
 
     res.json({ ok: true, id: log.id, meal, title: out.title, items, total: { calories: num(t.calories, 5000), protein_g: num(t.protein_g, 400), carbs_g: num(t.carbs_g, 800), fat_g: num(t.fat_g, 400) },
       confidence: out.confidence, tip: String(out.tip || '').slice(0, 200), awarded, today: food.totals, targets, scans_left: Math.max(0, r.scans_per_day - used - 1) });
   }));
+  // ---------- Member: add food by hand (search the food list, or type a custom item). No AI, no daily limit.
+  app.get('/api/food/catalog', memberOnly, h(async (req, res) => {
+    // The member's most-used foods first, for one-tap re-adding.
+    const rows = await db.all(`SELECT i->>'food_id' AS id, COUNT(*)::int n, MAX(f.created_at) last
+      FROM food_logs f, jsonb_array_elements(COALESCE(f.items, '[]'::jsonb)) i
+      WHERE f.member_id=$1 AND f.confidence='manual' AND i ? 'food_id' AND f.created_at > now() - interval '60 days'
+      GROUP BY 1 ORDER BY n DESC, last DESC LIMIT 12`, [req.mid]);
+    res.json({ foods: FOODS, recent: rows.map((x) => x.id).filter((id) => BY_ID.has(id)) });
+  }));
+  app.post('/api/food/add', memberOnly, h(async (req, res) => {
+    const member_id = req.mid;
+    const { meal: m0, items: raw } = req.body || {};
+    const meal = MEALS.includes(m0) ? m0 : 'snack';
+    if (!Array.isArray(raw) || !raw.length) return res.status(400).json({ error: 'no_items', message: 'Add at least one food.' });
+    if (raw.length > 20) return res.status(400).json({ error: 'too_many', message: 'Add up to 20 foods at a time.' });
+    const items = [];
+    for (const it of raw) {
+      const qty = Math.round(Math.min(10, Math.max(0.25, Number(it && it.qty) || 1)) * 4) / 4;
+      const f = it && it.id ? BY_ID.get(String(it.id)) : null;
+      if (it && it.id && !f) return res.status(400).json({ error: 'bad_food', message: 'One of those foods is no longer in the list.' });
+      const base = f || {
+        name: String((it && it.name) || '').trim().slice(0, 60), serving: String((it && it.serving) || '1 serving').slice(0, 30),
+        kcal: num(it && it.kcal, 3000), protein_g: num(it && it.protein_g, 300), carbs_g: num(it && it.carbs_g, 500), fat_g: num(it && it.fat_g, 300),
+      };
+      if (!base.name) return res.status(400).json({ error: 'no_name', message: 'Give your food a name.' });
+      if (!f && !base.kcal) return res.status(400).json({ error: 'no_calories', message: `Enter the calories for ${base.name}.` });
+      const r1 = (v) => Math.round(v * qty * 10) / 10;
+      items.push({ ...(f ? { food_id: f.id } : { custom: true }), name: base.name,
+        portion: qty === 1 ? base.serving : `${qty} × ${base.serving}`, qty,
+        calories: Math.round(base.kcal * qty), protein_g: r1(base.protein_g), carbs_g: r1(base.carbs_g), fat_g: r1(base.fat_g) });
+    }
+    const sum = (k) => items.reduce((a, x) => a + x[k], 0);
+    const title = items.length === 1 ? items[0].name : `${items[0].name} + ${items.length - 1} more`;
+    const day = istDay();
+    const log = await db.get(`INSERT INTO food_logs (member_id, day, meal, title, calories, protein_g, carbs_g, fat_g, items, confidence)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'manual') RETURNING id`,
+    [member_id, day, meal, title.slice(0, 80), Math.round(sum('calories')), Math.round(sum('protein_g')), Math.round(sum('carbs_g')), Math.round(sum('fat_g')), JSON.stringify(items)]);
+    const { food, targets, awarded } = await foodAwards(member_id, day);
+    res.json({ ok: true, id: log.id, meal, title, items, awarded, today: food.totals, targets });
+  }));
+
   app.delete('/api/food/:id', memberOnly, h(async (req, res) => {
     // Deleting a meal does not take back points already earned for the day (keeps it simple, prevents gaming by re-scanning).
     const row = await db.get('DELETE FROM food_logs WHERE id=$1 AND member_id=$2 RETURNING thumb_path', [req.params.id, req.mid]);

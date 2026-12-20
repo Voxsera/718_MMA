@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { m, errMsg, shrinkPhoto, fmtTime } from '../mapi.js';
 import { Top, useApp } from '../MemberApp.jsx';
 import Icon from '../Icon.jsx';
+import AddFood from './AddFood.jsx';
 
 const MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snack']];
 const guessMeal = () => { const h = new Date().getHours(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h < 22 ? 'dinner' : 'snack'; };
@@ -17,6 +18,7 @@ export default function Food() {
   const [editTargets, setEditTargets] = useState(false);
   const [plans, setPlans] = useState([]);
   const [viewPlan, setViewPlan] = useState(null);
+  const [adding, setAdding] = useState(false);
   const fileRef = useRef(null);
 
   const load = () => m.get('/api/food/today').then((r) => r.ok && setDay(r.data));
@@ -65,7 +67,7 @@ export default function Food() {
         </div>
       )}
 
-      <div className="m-label">Scan a meal {day && <span style={{ color: 'var(--grey-light)', letterSpacing: 1 }}>{day.scans_left}/{day.scans_per_day} left today</span>}</div>
+      <div className="m-label">Log a meal {day && <span style={{ color: 'var(--grey-light)', letterSpacing: 1 }}>{day.scans_left}/{day.scans_per_day} scans left</span>}</div>
       <div className="m-chips" style={{ marginBottom: 10 }}>
         {MEALS.map(([k, label]) => <button key={k} className={`m-chip ${meal === k ? 'on' : ''}`} onClick={() => setMeal(k)}>{label}</button>)}
       </div>
@@ -103,17 +105,19 @@ export default function Food() {
         <button className="m-scan-drop" style={{ width: '100%', color: 'inherit' }} onClick={pick} disabled={day && day.scans_left <= 0}>
           <Icon name="camera" size={40} />
           <span className="m-h" style={{ fontSize: 22 }}>{day && day.scans_left <= 0 ? 'Done for today' : 'Take a photo'}</span>
-          <span className="m-small">{day && day.scans_left <= 0 ? 'You used all your scans. New ones tomorrow!' : 'Whole plate in frame, good light. AI estimates calories & protein.'}</span>
+          <span className="m-small">{day && day.scans_left <= 0 ? 'You used all your scans. You can still add food by searching below.' : 'Whole plate in frame, good light. AI estimates calories & protein.'}</span>
         </button>
       )}
       {err && <div className="m-error">{err}</div>}
+      <button className="m-btn ghost" style={{ marginTop: 10 }} onClick={() => setAdding(true)}><Icon name="search" size={18} />Search &amp; add food</button>
+      <p className="m-small" style={{ marginTop: 6, textAlign: 'center' }}>Forgot the photo? Pick what you ate from the list.</p>
 
       <div className="m-label">Today's meals</div>
       <div className="m-card">
         {!day || day.logs.length === 0 ? <div className="m-empty">Nothing logged yet. Log breakfast, lunch and dinner for bonus points.</div> :
           day.logs.map((l) => (
             <div className="m-row" key={l.id}>
-              {l.thumb_url ? <img className="m-meal-img" src={l.thumb_url} alt="" /> : <div className="m-meal-img"><Icon name="camera" /></div>}
+              {l.thumb_url ? <img className="m-meal-img" src={l.thumb_url} alt="" /> : <div className="m-meal-img"><Icon name={l.confidence === 'manual' ? 'check' : 'camera'} /></div>}
               <div className="grow">
                 <div className="t">{l.title}</div>
                 <div className="s" style={{ textTransform: 'capitalize' }}>{l.meal} · {fmtTime(l.created_at)} · {l.calories} kcal · {Math.round(l.protein_g)}g protein</div>
@@ -137,6 +141,7 @@ export default function Food() {
         </>
       )}
 
+      {adding && <AddFood meal={meal} onClose={() => setAdding(false)} onAdded={(d) => { setAdding(false); load(); showToast(d.awarded ? `Added. +${d.awarded} points!` : 'Added to ' + d.meal, d.awarded ? 'pts' : undefined); }} />}
       {editTargets && day && <TargetsSheet targets={day.targets} onClose={() => setEditTargets(false)} onSaved={() => { setEditTargets(false); load(); showToast('Targets saved'); }} />}
       {viewPlan && (
         <div className="m-sheet-bg" onClick={() => setViewPlan(null)}>
