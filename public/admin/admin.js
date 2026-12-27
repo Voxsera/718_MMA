@@ -463,7 +463,6 @@
         manage += `<button class="mini" onclick="ADMIN.showDetails(${m.id})">Details</button> `;
         if (pend > 0) manage += `<button class="mini" style="border-color:var(--red);color:var(--red)" onclick="ADMIN.clearPending(${m.id})">Pending ${inr(pend)}</button> `;
         manage += `<button class="mini" onclick="ADMIN.renewMember(${m.id})">Renew</button>`;
-        manage += ` <button class="mini" onclick="ADMIN.appAccess(${m.id})">App</button>`;
         if (ROLE === 'owner') manage += ` <button class="mini" onclick="ADMIN.editMember(${m.id})">Edit</button>`;
         if (ROLE === 'owner') manage += ` <button class="mini" onclick="ADMIN.delMember(${m.id}, '${(m.email || '').replace(/'/g, '')}')">Delete</button>`;
       }
@@ -1029,7 +1028,7 @@
     else { out.className = 'form-msg err'; out.textContent = '⚠️ ' + (j.error || 'Upload failed.'); }
   }
 
-  // ---- Member app: scanner, check-ins, points, rewards, AI, TV ----
+  // ---- Check-ins & points: scanner, attendance, points, rewards, AI usage, TV ----
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const dtime = (s) => { if (!s) return '-'; const d = new Date(s); return isNaN(d) ? '-' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); };
   let _rewards = [];
@@ -1193,22 +1192,8 @@
     if (!(await confirmModal('New TV link', 'Make a new TV link? The current link on the TV will stop working.', 'Make new link'))) return;
     await api.get('/api/admin/tv-key?rotate=1'); loadMemberApp();
   }
-  // Members table → "App" button: app status + the 6-digit code a member uses to link their app account.
-  async function appAccess(id, reset) {
-    if (reset && !(await confirmModal('New app code', 'Make a new app code? The old code stops working.', 'New code'))) return;
-    const r = await api.get('/api/admin/members/' + id + '/app-access' + (reset ? '?reset=1' : ''));
-    if (!r || r.error) { await notifyModal('App access', esc((r && r.error) || 'Could not load.')); return; }
-    const status = r.email
-      ? `Linked to <b style="color:#fff">${esc(r.email)}</b>${r.appAccount ? ` · last sign-in ${dtime(r.lastLogin)}` : ' · no app login yet'}`
-      : 'Not linked to the app yet.';
-    await notifyModal('Member app · ' + esc(r.memberId), `${status}<br><br>
-      To join: open <b style="color:#fff">${esc(location.host)}/app</b>, create an account, then enter<br>
-      Member ID <b style="color:#fff">${esc(r.memberId)}</b> and ${r.hasPhone ? 'their mobile number on file, <b style="color:#fff">or</b> ' : ''}app code
-      <b style="color:var(--red);font-size:22px;letter-spacing:3px">${esc(r.code)}</b>${r.codeUsedAt ? ' <span class="hint">(already used)</span>' : ''}<br>
-      <button class="mini" style="margin-top:12px" onclick="ADMIN.appAccess(${id}, true)">New code</button>`);
-  }
 
-  window.ADMIN = { setEventStatus, editEvent, delEvent, editCert, delCert, setTrial, delTrial, setCollab, delCollab, editPlan, renewMember, editMember, showDetails, delMember, delPayment, clearPending, importMembers, delExpense, saveClosure, clearClosure, delClass, delVideo, delDiet, uploadDiet, uploadVideoFile, approveDevice, removeDevice, linkScannerUser, delPoints, editReward, hideReward, handleRedemption, rotateTv, appAccess };
+  window.ADMIN = { setEventStatus, editEvent, delEvent, editCert, delCert, setTrial, delTrial, setCollab, delCollab, editPlan, renewMember, editMember, showDetails, delMember, delPayment, clearPending, importMembers, delExpense, saveClosure, clearClosure, delClass, delVideo, delDiet, uploadDiet, uploadVideoFile, approveDevice, removeDevice, linkScannerUser, delPoints, editReward, hideReward, handleRedemption, rotateTv };
   initLogin();
   checkAuth();
 })();

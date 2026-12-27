@@ -17,7 +17,7 @@ Home (cinematic hero), Courses (MMA, Muay Thai, Kickboxing, Boxing, Jujutsu, BJJ
 
 ## Key features
 - **Cinematic hero** — full-bleed photographic hero with a slow Ken Burns zoom, layered dark/red gradients and chevron motifs.
-- **Accounts** — email/password **or** Google sign-in. Buying a membership is gated behind login and attaches to the account; the same credentials will work in the mobile app. An active membership unlocks member-only features.
+- **Accounts** — email/password **or** Google sign-in. Buying a membership is gated behind login and attaches to the account. An active membership unlocks member-only features.
 - **Razorpay with UPI** — checkout shows UPI first, plus cards/netbanking/wallets. Falls back to a safe **mock mode** without keys.
 - **Admin CRM** at `/admin` — dashboard, move events `Upcoming → Ongoing → Past`, manage trials, collaborations, payments, members and plan prices.
 - **Mobile responsive** throughout.
@@ -75,10 +75,10 @@ The React client reads the Google Client ID from the server via `/api/config`, s
 - Test UPI success VPA: `success@razorpay`.
 - With placeholder keys, the app runs in **mock mode**: it simulates a successful payment, activates the membership (so you can test the Google login gate end-to-end), and logs it in the CRM.
 
-## Account → membership → app flow (account-first)
+## Account → membership flow (account-first)
 1. Visitor **creates an account** (email + password) or **signs in with Google** on the website.
 2. While logged in, they **buy a membership** (or PT package) → it attaches to their account (expiry by plan: Day 1d, Monthly 30d, Quarterly 90d, Annual 365d, PT 30d).
-3. The **same email + password** logs into the website member area **and the upcoming 718 mobile app**.
+3. The **same email + password** logs into the website member area.
 4. Login is open to anyone; an **active membership** unlocks member-only features. Buying is gated behind login, so every payment is tied to a real account.
 
 ## Notes

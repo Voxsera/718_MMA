@@ -38,7 +38,7 @@ export default function Login() {
   return (
     <PageHead crumb="Members"
       title={mode === 'register' ? 'Create <span class="text-red">Account</span>' : 'Member <span class="text-red">Login</span>'}
-      sub="One account for the website and the 718 mobile app. Create it once, buy a membership, and train.">
+      sub="Create your account once, buy a membership, and train.">
       <section style={{ paddingTop: 30 }}>
         <div className="container" style={{ maxWidth: 460 }}>
           <Reveal className="form">

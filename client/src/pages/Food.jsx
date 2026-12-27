@@ -13,7 +13,7 @@ export default function Food() {
       <section style={{ paddingTop: 30 }}>
         <div className="container">
           <Reveal className="form" style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', marginBottom: 40, borderLeft: '3px solid var(--red)' }}>
-            <div><h3 style={{ fontFamily: 'var(--cond)', letterSpacing: 1, textTransform: 'uppercase' }}>Order directly from the 718 app</h3>
+            <div><h3 style={{ fontFamily: 'var(--cond)', letterSpacing: 1, textTransform: 'uppercase' }}>Order on Swiggy or Zomato</h3>
               <p style={{ color: 'var(--grey-light)' }}>Every meal below is available on <b style={{ color: '#fc8019' }}>Swiggy</b> and <b style={{ color: '#e23744' }}>Zomato</b>. Choose your platform to get it delivered.</p></div>
           </Reveal>
           <div className="grid grid-3">
