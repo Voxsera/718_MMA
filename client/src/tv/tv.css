@@ -1,0 +1,14 @@
+/* ---------- TV board ---------- */
+.tvb { min-height: 100vh; background: var(--black); color: #fff; padding: 3vh 4vw; font-family: var(--body); cursor: none; }
+.tvb * { cursor: none; }
+.tvb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3vh; }
+.tvb-head img { height: 9vh; }
+.tvb-head h1 { font-family: var(--display); font-size: 6vh; text-transform: uppercase; margin: 0; font-weight: 400; }
+.tvb-cols { display: grid; grid-template-columns: 1.4fr 1fr; gap: 3vw; }
+.tvb-row { display: flex; align-items: center; gap: 2vw; padding: 1.3vh 1.5vw; border-bottom: 1px solid var(--line); font-size: 3.2vh; }
+.tvb-row .r { font-family: var(--display); width: 5vh; color: var(--grey); }
+.tvb-row .n { flex: 1; font-weight: 600; }
+.tvb-row .p { font-family: var(--display); color: var(--red); }
+.tvb-row.top1 { background: rgba(242,193,78,.12); } .tvb-row.top1 .r { color: var(--gold); }
+.tvb-row.top2 .r { color: var(--silver); } .tvb-row.top3 .r { color: var(--bronze); }
+.tvb-sub { font-family: var(--cond); letter-spacing: .4vh; text-transform: uppercase; color: var(--grey); font-size: 2.2vh; margin-bottom: 1.5vh; font-weight: 700; }

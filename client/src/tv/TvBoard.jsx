@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import './member.css';
+import './tv.css';
 
 // Full-screen leaderboard for the gym TV: /tv?key=<key from admin panel>. Refreshes every 30 s.
 export default function TvBoard() {
