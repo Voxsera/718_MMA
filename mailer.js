@@ -78,7 +78,7 @@ function invoiceHtml(d = {}) {
         <tr><td style="padding:8px 0;color:#888">GST @ ${d.gstRate != null ? d.gstRate : 5}%</td><td style="padding:8px 0;text-align:right;font-weight:700">${inr(d.gst != null ? d.gst : 0)}</td></tr>
         <tr style="border-top:2px solid #e8112d"><td style="padding:12px 0;color:#888">Total Paid (incl. GST)</td><td style="padding:12px 0;text-align:right;font-weight:800;color:#e8112d;font-size:18px">${inr(d.amount)}</td></tr>
       </table>
-      <p style="color:#444;line-height:1.6">See you on the mats. Open the app any time to book classes, watch technique videos and track your membership.</p>
+      <p style="color:#444;line-height:1.6">See you on the mats.</p>
       <p style="color:#888;font-size:13px;margin-top:24px">718 MMA Gym · Shivarampally, Hyderabad · +91 91337 18718</p>
     </div>
   </div>`;
